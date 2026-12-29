@@ -2,6 +2,14 @@
 
 <sub>앱 안의 앱 설정 → 정보 → 변경 기록과 같은 내용입니다(원본: `app/src/main/java/com/labok/goat/ui/about/Changelog.kt`).</sub>
 
+### GOAT 1.62.2 · 2026-12-29 (시험 / test)
+
+<sub>상주 서비스 시작이 막힐 때 GOAT가 꺼지던 문제를 고쳤습니다(시험 버전). / Fixed GOAT closing when Android blocks its background service from starting (test version).</sub>
+
+#### 고침 / Fixed
+
+- <sub>흔들어서 화면 회전처럼 계속 켜 두는 기능의 서비스를 Android가 다시 시작하다 막으면 GOAT가 꺼지는 때가 있었습니다. 이제 꺼지지 않고, GOAT를 열면 그 기능을 다시 시작합니다. / GOAT could crash when Android restarted the service behind always-on features, such as Shake to rotate, and then blocked it. It no longer crashes, and those features start again when you open GOAT.</sub>
+
 ### GOAT 1.62.1 · 2026-12-26 (시험 / test)
 
 <sub>상단바를 숨긴 동안 앱이 열리면서 스스로 띄우는 키보드가 막히지 않게 했습니다(시험 버전). / Apps that open the keyboard by themselves can now do so while the status bar is hidden (test version).</sub>

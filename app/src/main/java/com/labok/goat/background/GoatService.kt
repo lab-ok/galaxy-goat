@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.IBinder
-import androidx.core.app.ServiceCompat
 import com.labok.goat.data.appsize.AppDensityNotifier
 import com.labok.goat.data.appsize.ForegroundWatcher
 import com.labok.goat.data.lab.AmbientOpen
@@ -55,13 +54,13 @@ class GoatService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val running = listOfNotNull("알림창 앱 배율".takeIf { apps }, "흔들어서 화면 회전".takeIf { rotate }, getString(com.labok.goat.R.string.power_rotate_title).takeIf { powerRotate }, "플렉스 모드".takeIf { autoFlex }, "앰비언트 모드".takeIf { ambientOpen }, com.labok.goat.ui.text.Copy.FEATURE_LAB_VOICE.takeIf { voice }).joinToString("·")
-        if (running != lastRunning) {
-            LogRepository.from(this).add("GOAT 상주 서비스: $running")
-            lastRunning = running
+        val features = listOfNotNull("알림창 앱 배율".takeIf { apps }, "흔들어서 화면 회전".takeIf { rotate }, getString(com.labok.goat.R.string.power_rotate_title).takeIf { powerRotate }, "플렉스 모드".takeIf { autoFlex }, "앰비언트 모드".takeIf { ambientOpen }, com.labok.goat.ui.text.Copy.FEATURE_LAB_VOICE.takeIf { voice }).joinToString("·")
+        if (features != lastRunning) {
+            LogRepository.from(this).add("GOAT 상주 서비스: $features")
+            lastRunning = features
         }
         // 켜진 기능에 맞는 알림으로 바꾼다(같은 번호라 알림은 하나로 남는다)
-        startForegroundNow()
+        if (!startForegroundNow()) return START_NOT_STICKY
         // Shizuku 끊김 알림이 떠 있으면 켜진 기능에 맞게 고친다
         com.labok.goat.data.shizuku.ShizukuNotice.refreshIfShown(this)
 
@@ -121,10 +120,12 @@ class GoatService : Service() {
         return START_STICKY
     }
 
-    private fun startForegroundNow() {
+    /** 상주 알림을 띄운다. 시스템이 막았으면 서비스를 멈추고 false(다시 띄우기는 [resume]). */
+    private fun startForegroundNow(): Boolean {
         // specialUse 종류는 Android 14부터 있다. 그 전에는 종류 없이 띄운다(FoldWatchService와 같은 방식).
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, AppDensityNotifier.NOTIFICATION_ID, notification(this), type)
+        running = startForegroundOrStop(AppDensityNotifier.NOTIFICATION_ID, notification(this), type)
+        return running
     }
 
     private fun watchApps() {
@@ -142,6 +143,7 @@ class GoatService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         LogRepository.from(this).add("GOAT 상주 서비스 멈춤")
         ForegroundWatcher.stop()
         power?.stop()
@@ -160,14 +162,23 @@ class GoatService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        /** 상주 알림까지 떠 있는지. 시스템이 시작을 막았으면 false로 남는다. */
+        @Volatile private var running = false
+
+        /** 앱 화면이 열릴 때: 시스템이 막아 멈춘 서비스를 다시 띄운다. */
+        fun resume(context: Context) {
+            if (PowerRotate.enabled(context) || (!running && needed(context))) sync(context)
+        }
+
+        private fun needed(context: Context) = PowerRotate.enabled(context) || AppDensityNotifier.enabled(context) ||
+            (ShakeRotate.enabled(context) && ShakeRotate.canWrite(context)) ||
+            AutoFlex.engineNeeded(context) ||
+            AmbientOpen.enabled(context)
+
         /** 켜진 기능이 하나라도 있으면 서비스를 띄우거나 설정을 다시 읽게 하고, 없으면 멈춘다. */
         fun sync(context: Context) {
-            val any = PowerRotate.enabled(context) || AppDensityNotifier.enabled(context) ||
-                (ShakeRotate.enabled(context) && ShakeRotate.canWrite(context)) ||
-                AutoFlex.engineNeeded(context) ||
-                AmbientOpen.enabled(context)
             val intent = Intent(context, GoatService::class.java)
-            if (any) {
+            if (needed(context)) {
                 runCatching { context.startForegroundService(intent) }
             } else {
                 context.stopService(intent)

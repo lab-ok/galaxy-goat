@@ -16,7 +16,6 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.view.Display
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import com.labok.goat.core.R
 import com.labok.goat.data.display.DeviceKind
 import com.labok.goat.data.log.LogRepository
@@ -84,13 +83,15 @@ class FoldWatchService : Service() {
         fixer = DpiFixer.from(this)
         thread = HandlerThread("fold-watch").also { it.start() }
         handler = Handler(thread.looper)
-        startAsForeground()
+        blocked = !startAsForeground()
+        if (blocked) return
         getSystemService(DisplayManager::class.java).registerDisplayListener(listener, handler)
         LogRepository.from(this).add("접기/펼치기 감시 시작")
         handler.post { checkAndMaybeStop("감시 시작") }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (blocked) return START_NOT_STICKY
         val s = SettingsRepository.from(this)
         if (!s.watchFold || !s.autoRecover) {
             stopSelf()
@@ -109,7 +110,7 @@ class FoldWatchService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startAsForeground() {
+    private fun startAsForeground(): Boolean {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, Copy.text(R.string.notif_fold_watch_channel), NotificationManager.IMPORTANCE_MIN)
@@ -134,13 +135,23 @@ class FoldWatchService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        return startForegroundOrStop(NOTIFICATION_ID, notification, type)
     }
 
     companion object {
         private const val CHANNEL_ID = "fold_watch"
         private const val NOTIFICATION_ID = 1
         private const val DEBOUNCE_MS = 1_500L
+
+        /** 시스템이 상주 시작을 막아 멈췄는지. 앱 화면이 열리면 다시 띄운다. */
+        @Volatile private var blocked = false
+
+        /** 앱 화면이 열릴 때: 막혀서 멈췄던 감시를 다시 시작한다. */
+        fun retryIfBlocked(context: Context) {
+            if (!blocked) return
+            blocked = false
+            syncWithSettings(context)
+        }
 
         /** 설정에 맞춰 감시 서비스를 켜거나 끈다. */
         fun syncWithSettings(context: Context) {
